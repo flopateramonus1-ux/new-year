@@ -15,7 +15,18 @@ main{max-width:460px;margin:auto}
 .check{display:flex;gap:10px;align-items:center}
 .check input{width:auto}
 input[type=color]{height:48px;padding:4px}
-h1{text-align:center;color:#f5c96a;margin:8px 0 24px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+ linear-gradient(rgba(8,9,30,.45),rgba(8,9,30,.45)),
+ url("bg.jpg") center/cover,
+ radial-gradient(circle at 15% 20%,#fff 0 1px,transparent 2px),
+ radial-gradient(circle at 80% 12%,#f5c96a 0 2px,transparent 3px),
+ radial-gradient(circle at 65% 70%,#fff 0 1px,transparent 2px),
+ radial-gradient(circle at 25% 85%,#f5c96a 0 1.5px,transparent 3px),
+ radial-gradient(circle at 92% 55%,#fff 0 1px,transparent 2px),
+ radial-gradient(ellipse at 50% 0,rgba(120,80,200,.55),transparent 65%)}
+section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
+#sky{position:fixed;inset:0;z-index:-1;pointer-events:none}
+h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
 section{background:#1b1e48;border-radius:16px;padding:20px}
@@ -31,6 +42,7 @@ nav button{margin:0}
 </style>
 </head>
 <body>
+<canvas id="sky" aria-hidden="true"></canvas>
 <main>
 <img id="logo" alt="" hidden>
 <h1 id="title">رسايل راس السنة</h1>
@@ -191,7 +203,7 @@ let config = {}, adminPass = "", logo = "";
 async function loadConfig() {
   config = await rpc("get_config");
   $("title").textContent = document.title = config.title;
-  document.body.style.background = config.color;
+  document.body.style.backgroundColor = config.color;
   logo = config.logo;
   $("logo").src = logo;
   $("logo").hidden = !logo;
@@ -318,6 +330,45 @@ $("tabInbox").onclick = () => show("inbox");
     console.error(e);
     $("status").textContent = "مش قادر أوصل لقاعدة البيانات، راجع الإعدادات";
   }
+})();
+</script>
+<script>
+// نجوم متحركة بتلمع، ومعاها شهاب كل شوية
+(() => {
+  const c = document.getElementById("sky"), x = c.getContext("2d");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let w, h, stars = [], shot = null, last = 0;
+  function size() {
+    w = innerWidth; h = innerHeight;
+    const d = devicePixelRatio || 1;
+    c.width = w * d; c.height = h * d;
+    c.style.width = w + "px"; c.style.height = h + "px";
+    x.setTransform(d, 0, 0, d, 0, 0);
+    stars = Array.from({ length: Math.min(220, Math.round(w * h / 5000)) }, () => ({
+      x: Math.random() * w, y: Math.random() * h, r: Math.random() * 1.6 + .4,
+      p: Math.random() * 6.28, gold: Math.random() < .2
+    }));
+  }
+  function draw(t) {
+    const dt = Math.min(50, t - last) / 1000; last = t;
+    x.clearRect(0, 0, w, h);
+    for (const s of stars) {
+      if (!calm) { s.y += s.r * 9 * dt; if (s.y > h) { s.y = 0; s.x = Math.random() * w; } }
+      x.globalAlpha = .55 + .45 * Math.sin(t / 600 + s.p);
+      x.fillStyle = s.gold ? "#f5c96a" : "#fff";
+      x.beginPath(); x.arc(s.x, s.y, s.r, 0, 6.29); x.fill();
+    }
+    if (!calm && !shot && Math.random() < dt / 4) shot = { x: Math.random() * w, y: Math.random() * h / 3, life: 1 };
+    if (shot) {
+      shot.x += 420 * dt; shot.y += 220 * dt; shot.life -= dt;
+      x.globalAlpha = Math.max(0, shot.life); x.strokeStyle = "#fff"; x.lineWidth = 2;
+      x.beginPath(); x.moveTo(shot.x, shot.y); x.lineTo(shot.x - 70, shot.y - 37); x.stroke();
+      if (shot.life <= 0) shot = null;
+    }
+    requestAnimationFrame(draw);
+  }
+  addEventListener("resize", () => { if (innerWidth !== w) size(); else if (innerHeight > h) size(); });
+  size(); requestAnimationFrame(draw);
 })();
 </script>
 </body>
