@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رسايل راس السنة</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,Tahoma,sans-serif}
+body{margin:0;background:#101233;color:#f4f1e8;padding:24px 16px;min-height:100vh}
+main{max-width:460px;margin:auto}
+#logo{display:block;margin:0 auto;max-width:120px;max-height:120px;border-radius:16px}
+.row{background:#24275a;border-radius:12px;padding:12px;margin-top:10px}
+.row div{display:flex;gap:6px}
+.row button{font-size:13px;padding:8px;margin-top:8px}
+.check{display:flex;gap:10px;align-items:center}
+.check input{width:auto}
+input[type=color]{height:48px;padding:4px}
+h1{text-align:center;color:#f5c96a;margin:8px 0 24px}
+nav{display:flex;gap:8px;margin-bottom:16px}
+nav button{background:#24275a;color:#f4f1e8}
+section{background:#1b1e48;border-radius:16px;padding:20px}
+[hidden]{display:none!important}
+label{display:block;margin:12px 0 6px}
+input,select,textarea,button{width:100%;padding:12px;border-radius:10px;border:0;font-size:16px}
+textarea{min-height:140px;resize:vertical}
+button{background:#f5c96a;color:#101233;font-weight:700;cursor:pointer;margin-top:14px}
+nav button{margin:0}
+#status{text-align:center;min-height:24px}
+.msg{background:#24275a;border-radius:12px;padding:14px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{color:#f5c96a;display:block;margin-bottom:6px}
+</style>
+</head>
+<body>
+<main>
+<img id="logo" alt="" hidden>
+<h1 id="title">رسايل راس السنة</h1>
+<nav id="tabs"><button id="tabSend">ابعت رسالة</button><button id="tabInbox">رسايلي</button></nav>
+
+<section id="send">
+  <label for="to">هتكتب لمين؟</label><select id="to"></select>
+  <label for="from">اسمك (سيبه فاضي لو عاوز تبقى مجهول)</label><input id="from" maxlength="40">
+  <label for="text">رسالتك</label><textarea id="text" maxlength="1000"></textarea>
+  <button id="sendBtn">ابعت</button>
+</section>
+
+<section id="inbox" hidden>
+  <label for="me">اسمك</label><select id="me"></select>
+  <label for="pass">الباسورد</label><input id="pass" type="password">
+  <button id="openBtn">افتح</button>
+  <div id="list"></div>
+</section>
+
+<section id="activate" hidden>
+  <h2 id="hello"></h2>
+  <p>اختار باسورد (10 حروف على الأقل). لو نسيته رسايلك هتضيع ومحدش هيقدر يرجعها.</p>
+  <label for="p1">الباسورد</label><input id="p1" type="password" autocomplete="new-password">
+  <label for="p2">اكتبه تاني</label><input id="p2" type="password" autocomplete="new-password">
+  <button id="actBtn">فعّل حسابي</button>
+</section>
+<section id="admin" hidden>
+  <div id="login">
+    <label for="ap">باسورد الأدمن</label><input id="ap" type="password">
+    <button id="loginBtn">دخول</button>
+  </div>
+  <div id="panel" hidden>
+    <label for="names">ضيف أسماء (كل اسم في سطر)</label><textarea id="names"></textarea>
+    <button id="addBtn">ضيف</button>
+    <div id="rows"></div>
+    <hr>
+    <label for="st">عنوان المجموعة</label><input id="st">
+    <label for="sl">اللوجو</label><input id="sl" type="file" accept="image/*">
+    <label for="sc">لون الخلفية (اختار لون غامق)</label><input id="sc" type="color">
+    <label class="check"><input id="ss" type="checkbox">استقبال رسايل شغال</label>
+    <label class="check"><input id="so" type="checkbox">افتح الرسايل لأصحابها</label>
+    <label class="check"><input id="sx" type="checkbox">اقفل المنصة كلها</label>
+    <button id="saveBtn">حفظ الإعدادات</button>
+  </div>
+</section>
+<p id="status" role="status"></p>
+</main>
+
+<script>
+// حط بيانات مشروعك هنا (Supabase > Project Settings > API)
+const SUPABASE_URL = "https://ixdtpwcsnrvvacyrnarv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_ayPgIzpKQPek1Hlp4YPC1g_oCCznKci";
+
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const random = n => crypto.getRandomValues(new Uint8Array(n));
+const RSA = { name: "RSA-OAEP", hash: "SHA-256" };
+let people = [];
+
+async function rpc(fn, args = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(args)
+  });
+  const body = await res.text();
+  if (!res.ok) throw new Error(body);
+  return body ? JSON.parse(body) : null;
+}
+
+// من الباسورد بنطلع حاجتين: مفتاح لفك التشفير (مبيخرجش من الجهاز) وكود للدخول
+async function derive(password, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: unb64(salt), iterations: 600000 }, base, 512);
+  const key = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
+  return { key, auth: b64(bits.slice(32)) };
+}
+
+async function encryptFor(publicKey, obj) {
+  const pub = await crypto.subtle.importKey("spki", unb64(publicKey), RSA, false, ["encrypt"]);
+  const raw = random(32), iv = random(12);
+  const aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, enc.encode(JSON.stringify(obj)));
+  const key = await crypto.subtle.encrypt(RSA, pub, raw);
+  return JSON.stringify({ k: b64(key), iv: b64(iv), d: b64(data) });
+}
+
+async function decrypt(priv, payload) {
+  const m = JSON.parse(payload);
+  const raw = await crypto.subtle.decrypt(RSA, priv, unb64(m.k));
+  const aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(m.iv) }, aes, unb64(m.d));
+  return JSON.parse(dec.decode(data));
+}
+
+function show(name) {
+  for (const s of ["send", "inbox", "activate", "admin"]) $(s).hidden = s !== name;
+  $("tabs").hidden = name === "activate" || name === "admin";
+  $("status").textContent = "";
+  $("list").replaceChildren();
+}
+
+function busy(button, action) {
+  button.onclick = async () => {
+    button.disabled = true;
+    $("status").textContent = "لحظة…";
+    try { await action(); }
+    catch (e) {
+      console.error(e);
+      $("status").textContent = String(e.message).includes("wrong password") ? "الباسورد غلط" : "حصلت مشكلة، جرب تاني";
+    }
+    button.disabled = false;
+  };
+}
+
+async function loadPeople() {
+  people = await rpc("list_people");
+  for (const id of ["to", "me"]) $(id).replaceChildren(...people.map(p => new Option(p.name, p.id)));
+}
+
+busy($("sendBtn"), async () => {
+  const person = people.find(p => p.id === $("to").value);
+  const text = $("text").value.trim();
+  if (!person || !text) { $("status").textContent = "اختار شخص واكتب رسالة"; return; }
+  const payload = await encryptFor(person.public_key, { from: $("from").value.trim(), text });
+  await rpc("send_message", { p_person: person.id, p_payload: payload });
+  $("text").value = "";
+  $("status").textContent = "رسالتك وصلت 💌";
+});
+
+busy($("openBtn"), async () => {
+  $("list").replaceChildren();
+  const person = people.find(p => p.id === $("me").value);
+  const { key, auth } = await derive($("pass").value, person.salt);
+  const box = await rpc("inbox", { p_person: person.id, p_auth: auth });
+  if (!box.opened) { $("status").textContent = "الرسايل لسه مقفولة، استنى راس السنة 🎁"; return; }
+  const pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, key, unb64(box.private_key));
+  const priv = await crypto.subtle.importKey("pkcs8", pkcs8, RSA, false, ["decrypt"]);
+  for (const payload of box.messages) {
+    let m;
+    try { m = await decrypt(priv, payload); } catch { continue; }
+    const card = document.createElement("div"), who = document.createElement("b");
+    card.className = "msg";
+    who.textContent = "من: " + (m.from || "مجهول");
+    card.append(who, document.createTextNode(m.text));
+    $("list").append(card);
+  }
+  $("status").textContent = $("list").children.length ? "" : "مفيش رسايل لسه";
+});
+
+const params = new URLSearchParams(location.search);
+const code = params.get("code");
+let config = {}, adminPass = "", logo = "";
+
+async function loadConfig() {
+  config = await rpc("get_config");
+  $("title").textContent = document.title = config.title;
+  document.body.style.background = config.color;
+  logo = config.logo;
+  $("logo").src = logo;
+  $("logo").hidden = !logo;
+}
+
+const admin = (fn, args = {}) => rpc(fn, { p_pass: adminPass, ...args });
+
+function button(label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  busy(b, async () => { await action(); });
+  return b;
+}
+
+async function loadRows() {
+  const list = await admin("admin_list");
+  $("rows").replaceChildren(...list.map(p => {
+    const row = document.createElement("div"), name = document.createElement("b"), bar = document.createElement("div");
+    row.className = "row";
+    name.textContent = p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
+    const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
+    if (!p.active) bar.append(button("انسخ اللينك", async () => {
+      const link = location.origin + location.pathname + "?code=" + p.code;
+      try { await navigator.clipboard.writeText(link); $("status").textContent = "اتنسخ لينك " + p.name; }
+      catch { prompt("انسخ اللينك", link); $("status").textContent = ""; }
+    }));
+    bar.append(
+      button("تعديل", async () => {
+        const n = prompt("الاسم الجديد", p.name);
+        if (n) await admin("admin_rename", { p_id: p.id, p_name: n });
+        await done();
+      }),
+      button("إعادة تعيين", async () => {
+        if (confirm("هيتعمل لينك جديد ورسايل " + p.name + " هتتمسح. متأكد؟")) await admin("admin_reset", { p_id: p.id });
+        await done();
+      }),
+      button("مسح", async () => {
+        if (confirm("تمسح " + p.name + " وكل رسايله؟")) await admin("admin_delete", { p_id: p.id });
+        await done();
+      }));
+    row.append(name, bar);
+    return row;
+  }));
+}
+
+busy($("loginBtn"), async () => {
+  adminPass = $("ap").value;
+  await loadRows();
+  await loadConfig();
+  $("st").value = config.title;
+  $("sc").value = config.color;
+  $("ss").checked = config.sending;
+  $("so").checked = config.opened;
+  $("sx").checked = config.closed;
+  $("login").hidden = true;
+  $("panel").hidden = false;
+  $("status").textContent = "";
+});
+
+busy($("addBtn"), async () => {
+  await admin("admin_add", { p_names: $("names").value });
+  $("names").value = "";
+  await loadRows();
+  $("status").textContent = "تم ✅";
+});
+
+$("sl").onchange = async () => {
+  try {
+    const img = await createImageBitmap($("sl").files[0]);
+    const k = Math.min(1, 240 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    logo = c.toDataURL("image/png");
+    $("status").textContent = "اضغط حفظ الإعدادات";
+  } catch { $("status").textContent = "الصورة دي مش نافعة، جرب غيرها"; }
+};
+
+busy($("saveBtn"), async () => {
+  await admin("admin_save", { p_title: $("st").value, p_logo: logo, p_color: $("sc").value,
+    p_opened: $("so").checked, p_sending: $("ss").checked, p_closed: $("sx").checked });
+  await loadConfig();
+  $("status").textContent = "اتحفظ ✅";
+});
+
+busy($("actBtn"), async () => {
+  const pass = $("p1").value;
+  if (pass.length < 10 || pass !== $("p2").value) {
+    $("status").textContent = "الباسورد لازم 10 حروف على الأقل ومتطابق في المرتين"; return;
+  }
+  const salt = b64(random(16)), iv = random(12);
+  const { key, auth } = await derive(pass, salt);
+  const pair = await crypto.subtle.generateKey(
+    { ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["encrypt", "decrypt"]);
+  const pub = await crypto.subtle.exportKey("spki", pair.publicKey);
+  const priv = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key,
+    await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const ok = await rpc("activate", { p_code: code, p_public: b64(pub), p_private: b64(priv), p_salt: salt, p_iv: b64(iv), p_auth: auth });
+  if (!ok) throw new Error("used link");
+  history.replaceState(null, "", location.pathname);
+  await loadPeople();
+  show("inbox");
+  $("status").textContent = "حسابك اتفعل ✅";
+});
+
+$("tabSend").onclick = () => show("send");
+$("tabInbox").onclick = () => show("inbox");
+
+(async () => {
+  try {
+    await loadConfig();
+    if (params.has("admin")) { show("admin"); return; }
+    if (config.closed) {
+      show(""); $("tabs").hidden = true; $("status").textContent = "المنصة اتقفلت. كل سنة وانتم طيبين 🎉"; return;
+    }
+    if (!config.sending) { show("inbox"); $("tabSend").hidden = true; }
+    if (code) {
+      const name = await rpc("invite_name", { p_code: code });
+      if (name) { show("activate"); $("hello").textContent = "أهلاً " + name; return; }
+      $("status").textContent = "اللينك ده اتفعل قبل كده أو مش صحيح";
+    }
+    await loadPeople();
+  } catch (e) {
+    console.error(e);
+    $("status").textContent = "مش قادر أوصل لقاعدة البيانات، راجع الإعدادات";
+  }
+})();
+</script>
+</body>
+</html>
