@@ -26,6 +26,9 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
  radial-gradient(ellipse at 50% 0,rgba(120,80,200,.55),transparent 65%)}
 section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
 #sky{position:fixed;inset:0;z-index:-1;pointer-events:none}
+.avatar{display:block;width:120px;height:120px;border-radius:50%;object-fit:cover;margin:4px auto 8px;border:3px solid #f5c96a}
+.row .avatar{width:64px;height:64px}
+#hello{text-align:center}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
@@ -49,6 +52,7 @@ nav button{margin:0}
 <nav id="tabs"><button id="tabSend">ابعت رسالة</button><button id="tabInbox">رسايلي</button></nav>
 
 <section id="send">
+  <img id="toPhoto" class="avatar" alt="" hidden>
   <label for="to">هتكتب لمين؟</label><select id="to"></select>
   <label for="from">اسمك (سيبه فاضي لو عاوز تبقى مجهول)</label><input id="from" maxlength="40">
   <label for="text">رسالتك</label><textarea id="text" maxlength="1000"></textarea>
@@ -56,6 +60,7 @@ nav button{margin:0}
 </section>
 
 <section id="inbox" hidden>
+  <img id="mePhoto" class="avatar" alt="" hidden>
   <label for="me">اسمك</label><select id="me"></select>
   <label for="pass">الباسورد</label><input id="pass" type="password">
   <button id="openBtn">افتح</button>
@@ -63,6 +68,7 @@ nav button{margin:0}
 </section>
 
 <section id="activate" hidden>
+  <img id="helloPhoto" class="avatar" alt="" hidden>
   <h2 id="hello"></h2>
   <p>اختار باسورد (10 حروف على الأقل). لو نسيته رسايلك هتضيع ومحدش هيقدر يرجعها.</p>
   <label for="p1">الباسورد</label><input id="p1" type="password" autocomplete="new-password">
@@ -161,9 +167,35 @@ function busy(button, action) {
   };
 }
 
+function setPhoto(id, src) {
+  $(id).hidden = !src;
+  if (src) $(id).src = src;
+}
+
+async function showPhoto(select) {
+  const id = $(select).value;
+  $(select + "Photo").hidden = true;
+  if (!id) return;
+  try {
+    const src = await rpc("person_photo", { p_id: id });
+    if ($(select).value === id) setPhoto(select + "Photo", src);
+  } catch (e) { console.error(e); }
+}
+
+// بتقص الصورة مربع وتصغرها
+async function squarePhoto(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+  return c.toDataURL("image/jpeg", .8);
+}
+
 async function loadPeople() {
   people = await rpc("list_people");
   for (const id of ["to", "me"]) $(id).replaceChildren(...people.map(p => new Option(p.name, p.id)));
+  for (const id of ["to", "me"]) { $(id).onchange = () => showPhoto(id); showPhoto(id); }
 }
 
 busy($("sendBtn"), async () => {
@@ -230,7 +262,21 @@ async function loadRows() {
       try { await navigator.clipboard.writeText(link); $("status").textContent = "اتنسخ لينك " + p.name; }
       catch { prompt("انسخ اللينك", link); $("status").textContent = ""; }
     }));
-    bar.append(
+    const face = document.createElement("img"), file = document.createElement("input");
+    face.className = "avatar"; face.alt = ""; face.src = p.photo || ""; face.hidden = !p.photo;
+    file.type = "file"; file.accept = "image/*";
+    file.onchange = async () => {
+      try {
+        $("status").textContent = "لحظة…";
+        await admin("admin_photo", { p_id: p.id, p_photo: await squarePhoto(file.files[0]) });
+        await loadRows();
+        $("status").textContent = "الصورة اتحفظت ✅";
+      } catch (e) { console.error(e); $("status").textContent = "الصورة متحفظتش، جرب غيرها"; }
+    };
+    const pick = document.createElement("button");
+    pick.textContent = "صورة";
+    pick.onclick = () => file.click();
+    bar.append(pick,
       button("تعديل", async () => {
         const n = prompt("الاسم الجديد", p.name);
         if (n) await admin("admin_rename", { p_id: p.id, p_name: n });
@@ -244,7 +290,7 @@ async function loadRows() {
         if (confirm("تمسح " + p.name + " وكل رسايله؟")) await admin("admin_delete", { p_id: p.id });
         await done();
       }));
-    row.append(name, bar);
+    row.append(face, name, bar);
     return row;
   }));
 }
@@ -322,7 +368,11 @@ $("tabInbox").onclick = () => show("inbox");
     if (!config.sending) { show("inbox"); $("tabSend").hidden = true; }
     if (code) {
       const name = await rpc("invite_name", { p_code: code });
-      if (name) { show("activate"); $("hello").textContent = "أهلاً " + name; return; }
+      if (name) {
+        show("activate"); $("hello").textContent = "أهلاً " + name;
+        rpc("invite_photo", { p_code: code }).then(src => setPhoto("helloPhoto", src)).catch(console.error);
+        return;
+      }
       $("status").textContent = "اللينك ده اتفعل قبل كده أو مش صحيح";
     }
     await loadPeople();
