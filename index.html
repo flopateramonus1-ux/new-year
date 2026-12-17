@@ -10,7 +10,7 @@ body{margin:0;background:#101233;color:#f4f1e8;padding:24px 16px;min-height:100v
 main{max-width:460px;margin:auto}
 #logo{display:block;margin:0 auto;max-width:120px;max-height:120px;border-radius:16px}
 .row{background:#24275a;border-radius:12px;padding:12px;margin-top:10px}
-.row div{display:flex;gap:6px}
+.row .bar{display:flex;gap:6px}
 .row button{font-size:13px;padding:8px;margin-top:8px}
 .check{display:flex;gap:10px;align-items:center}
 .check input{width:auto}
@@ -28,7 +28,8 @@ section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
 #sky{position:fixed;inset:0;z-index:-1;pointer-events:none}
 .avatar{display:block;width:120px;height:120px;border-radius:50%;object-fit:cover;margin:4px auto 8px;border:3px solid #f5c96a}
 .row .avatar{width:64px;height:64px}
-#hello{text-align:center}
+#hello,.note{text-align:center}
+.note{font-size:14px;opacity:.85}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
@@ -49,23 +50,26 @@ nav button{margin:0}
 <main>
 <img id="logo" alt="" hidden>
 <h1 id="title">رسايل راس السنة</h1>
-<nav id="tabs"><button id="tabSend">ابعت رسالة</button><button id="tabInbox">رسايلي</button></nav>
+<nav id="tabs"><button id="tabSend">ابعت رسالة</button><button id="tabInbox">📥 اتبعتلي</button><button id="tabSent">📤 أنا بعت</button></nav>
 
-<section id="send">
-  <img id="toPhoto" class="avatar" alt="" hidden>
-  <label for="to">هتكتب لمين؟</label><select id="to"></select>
-  <label for="from">اسمك (سيبه فاضي لو عاوز تبقى مجهول)</label><input id="from" maxlength="40">
-  <label for="text">رسالتك</label><textarea id="text" maxlength="1000"></textarea>
-  <button id="sendBtn">ابعت</button>
-</section>
-
-<section id="inbox" hidden>
+<section id="signin" hidden>
   <img id="mePhoto" class="avatar" alt="" hidden>
   <label for="me">اسمك</label><select id="me"></select>
   <label for="pass">الباسورد</label><input id="pass" type="password">
-  <button id="openBtn">افتح</button>
-  <div id="list"></div>
+  <button id="signBtn">دخول</button>
 </section>
+
+<section id="send" hidden>
+  <img id="toPhoto" class="avatar" alt="" hidden>
+  <label for="to">هتكتب لمين؟</label><select id="to"></select>
+  <label for="from">الاسم اللي يظهر (سيبه فاضي = مجهول)</label><input id="from" maxlength="40">
+  <label for="text">رسالتك</label><textarea id="text" maxlength="1000"></textarea>
+  <p class="note">لو مكتبتش اسمك، صاحب الرسالة مش هيشوفه. بس الأدمن يقدر يعرف مين الراسل لو حصلت شكوى.</p>
+  <button id="sendBtn">ابعت</button>
+</section>
+
+<section id="inbox" hidden><div id="list"></div></section>
+<section id="sent" hidden><div id="sentList"></div></section>
 
 <section id="activate" hidden>
   <img id="helloPhoto" class="avatar" alt="" hidden>
@@ -148,10 +152,11 @@ async function decrypt(priv, payload) {
 }
 
 function show(name) {
-  for (const s of ["send", "inbox", "activate", "admin"]) $(s).hidden = s !== name;
-  $("tabs").hidden = name === "activate" || name === "admin";
+  for (const s of ["signin", "send", "inbox", "sent", "activate", "admin"]) $(s).hidden = s !== name;
+  $("tabs").hidden = !["send", "inbox", "sent"].includes(name);
   $("status").textContent = "";
   $("list").replaceChildren();
+  $("sentList").replaceChildren();
 }
 
 function busy(button, action) {
@@ -161,7 +166,10 @@ function busy(button, action) {
     try { await action(); }
     catch (e) {
       console.error(e);
-      $("status").textContent = String(e.message).includes("wrong password") ? "الباسورد غلط" : "حصلت مشكلة، جرب تاني";
+      const msg = String(e.message);
+      $("status").textContent = msg.includes("wrong password") ? "الباسورد غلط"
+        : msg.includes("not opened") ? "الرسايل لسه متفتحتش"
+        : "حصلت مشكلة، جرب تاني";
     }
     button.disabled = false;
   };
@@ -198,35 +206,106 @@ async function loadPeople() {
   for (const id of ["to", "me"]) { $(id).onchange = () => showPhoto(id); showPhoto(id); }
 }
 
+let session = null; // بيانات الدخول، في الذاكرة بس
+
+async function privateKey(key, box) {
+  const pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, key, unb64(box.private_key));
+  return crypto.subtle.importKey("pkcs8", pkcs8, RSA, false, ["decrypt"]);
+}
+
+function card(title, text, footer) {
+  const c = document.createElement("div"), b = document.createElement("b");
+  c.className = "msg";
+  b.textContent = title;
+  c.append(b, document.createTextNode(text));
+  if (footer) {
+    const f = document.createElement("b");
+    f.textContent = footer;
+    f.style.margin = "10px 0 0";
+    c.append(f);
+  }
+  return c;
+}
+
+async function openInbox() {
+  show("inbox");
+  $("status").textContent = "لحظة…";
+  const box = await rpc("inbox", { p_person: session.id, p_auth: session.auth });
+  if (!box.opened) { $("status").textContent = "الرسايل لسه مقفولة، استنى راس السنة 🎁"; return; }
+  const priv = await privateKey(session.key, box);
+  for (const payload of box.messages) {
+    let m;
+    try { m = await decrypt(priv, payload); } catch { continue; }
+    $("list").append(card("من: " + (m.from || "مجهول"), m.text));
+  }
+  $("status").textContent = $("list").children.length ? "" : "مفيش رسايل لسه";
+}
+
+async function openSent() {
+  show("sent");
+  $("status").textContent = "لحظة…";
+  const box = await rpc("my_sent", { p_person: session.id, p_auth: session.auth });
+  const priv = await privateKey(session.key, box);
+  for (const payload of box.messages) {
+    let m;
+    try { m = await decrypt(priv, payload); } catch { continue; }
+    $("sentList").append(card("إلى: " + m.to, m.text, "الاسم اللي ظهر: " + (m.from || "مجهول")));
+  }
+  $("status").textContent = $("sentList").children.length ? "" : "لسه مبعتش حاجة";
+}
+
+busy($("signBtn"), async () => {
+  const person = people.find(p => p.id === $("me").value);
+  if (!person) { $("status").textContent = "اختار اسمك"; return; }
+  const { key, auth } = await derive($("pass").value, person.salt);
+  await rpc("check_person", { p_person: person.id, p_auth: auth });
+  session = { id: person.id, publicKey: person.public_key, key, auth };
+  $("pass").value = "";
+  if (config.sending) show("send"); else await openInbox();
+});
+
 busy($("sendBtn"), async () => {
   const person = people.find(p => p.id === $("to").value);
-  const text = $("text").value.trim();
+  const text = $("text").value.trim(), from = $("from").value.trim();
   if (!person || !text) { $("status").textContent = "اختار شخص واكتب رسالة"; return; }
-  const payload = await encryptFor(person.public_key, { from: $("from").value.trim(), text });
-  await rpc("send_message", { p_person: person.id, p_payload: payload });
+  await rpc("send_message", {
+    p_sender: session.id, p_auth: session.auth, p_person: person.id,
+    p_payload: await encryptFor(person.public_key, { from, text }),
+    p_sent: await encryptFor(session.publicKey, { to: person.name, from, text })
+  });
   $("text").value = "";
   $("status").textContent = "رسالتك وصلت 💌";
 });
 
-busy($("openBtn"), async () => {
-  $("list").replaceChildren();
-  const person = people.find(p => p.id === $("me").value);
-  const { key, auth } = await derive($("pass").value, person.salt);
-  const box = await rpc("inbox", { p_person: person.id, p_auth: auth });
-  if (!box.opened) { $("status").textContent = "الرسايل لسه مقفولة، استنى راس السنة 🎁"; return; }
-  const pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(box.iv) }, key, unb64(box.private_key));
-  const priv = await crypto.subtle.importKey("pkcs8", pkcs8, RSA, false, ["decrypt"]);
-  for (const payload of box.messages) {
-    let m;
-    try { m = await decrypt(priv, payload); } catch { continue; }
-    const card = document.createElement("div"), who = document.createElement("b");
-    card.className = "msg";
-    who.textContent = "من: " + (m.from || "مجهول");
-    card.append(who, document.createTextNode(m.text));
-    $("list").append(card);
-  }
-  $("status").textContent = $("list").children.length ? "" : "مفيش رسايل لسه";
-});
+// الأدمن: معرفة الراسل بباسورد صاحب الرسالة
+function revealBox(p) {
+  const wrap = document.createElement("div"), input = document.createElement("input"), out = document.createElement("div");
+  wrap.hidden = true;
+  input.type = "password";
+  input.autocomplete = "off";
+  input.placeholder = "باسورد " + p.name;
+  input.style.marginTop = "8px";
+  const run = button("اعرض الرسايل", async () => {
+    out.replaceChildren();
+    const salt = await admin("person_salt", { p_id: p.id });
+    const { key, auth } = await derive(input.value, salt);
+    const box = await admin("reveal", { p_person: p.id, p_auth: auth });
+    input.value = "";
+    const priv = await privateKey(key, box);
+    for (const item of box.messages) {
+      let m;
+      try { m = await decrypt(priv, item.payload); } catch { continue; }
+      out.append(card("الاسم اللي ظهر: " + (m.from || "مجهول"), m.text,
+        "الراسل الحقيقي: " + (item.sender || "غير معروف")));
+    }
+    $("status").textContent = out.children.length ? "" : "مفيش رسايل";
+  });
+  const hide = document.createElement("button");
+  hide.textContent = "إخفاء";
+  hide.onclick = () => { out.replaceChildren(); input.value = ""; wrap.hidden = true; };
+  wrap.append(input, run, out, hide);
+  return wrap;
+}
 
 const params = new URLSearchParams(location.search);
 const code = params.get("code");
@@ -255,6 +334,7 @@ async function loadRows() {
   $("rows").replaceChildren(...list.map(p => {
     const row = document.createElement("div"), name = document.createElement("b"), bar = document.createElement("div");
     row.className = "row";
+    bar.className = "bar";
     name.textContent = p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
     const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
     if (!p.active) bar.append(button("انسخ اللينك", async () => {
@@ -291,6 +371,12 @@ async function loadRows() {
         await done();
       }));
     row.append(face, name, bar);
+    if (p.active) {
+      const panel = revealBox(p), open = document.createElement("button");
+      open.textContent = "🔎 اعرف الراسل";
+      open.onclick = () => { panel.hidden = !panel.hidden; };
+      row.append(open, panel);
+    }
     return row;
   }));
 }
@@ -351,21 +437,23 @@ busy($("actBtn"), async () => {
   if (!ok) throw new Error("used link");
   history.replaceState(null, "", location.pathname);
   await loadPeople();
-  show("inbox");
-  $("status").textContent = "حسابك اتفعل ✅";
+  show("signin");
+  $("status").textContent = "حسابك اتفعل ✅ ادخل بالباسورد";
 });
 
+const failed = e => { console.error(e); $("status").textContent = "حصلت مشكلة، جرب تاني"; };
 $("tabSend").onclick = () => show("send");
-$("tabInbox").onclick = () => show("inbox");
+$("tabInbox").onclick = () => openInbox().catch(failed);
+$("tabSent").onclick = () => openSent().catch(failed);
 
 (async () => {
   try {
     await loadConfig();
     if (params.has("admin")) { show("admin"); return; }
     if (config.closed) {
-      show(""); $("tabs").hidden = true; $("status").textContent = "المنصة اتقفلت. كل سنة وانتم طيبين 🎉"; return;
+      show(""); $("status").textContent = "المنصة اتقفلت. كل سنة وانتم طيبين 🎉"; return;
     }
-    if (!config.sending) { show("inbox"); $("tabSend").hidden = true; }
+    $("tabSend").hidden = !config.sending;
     if (code) {
       const name = await rpc("invite_name", { p_code: code });
       if (name) {
@@ -376,6 +464,9 @@ $("tabInbox").onclick = () => show("inbox");
       $("status").textContent = "اللينك ده اتفعل قبل كده أو مش صحيح";
     }
     await loadPeople();
+    const note = $("status").textContent;
+    show("signin");
+    $("status").textContent = note;
   } catch (e) {
     console.error(e);
     $("status").textContent = "مش قادر أوصل لقاعدة البيانات، راجع الإعدادات";
