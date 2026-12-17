@@ -42,6 +42,10 @@ button{background:#f5c96a;color:#101233;font-weight:700;cursor:pointer;margin-to
 nav button{margin:0}
 #status{text-align:center;min-height:24px}
 .msg{background:#24275a;border-radius:12px;padding:14px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .meta{color:#f5c96a;font-weight:700}
+.msg .time{font-size:13px;opacity:.7;border-bottom:1px solid #ffffff33;padding-bottom:8px;margin-bottom:8px}
+.two{display:flex;gap:8px}
+.two button.off{background:#24275a;color:#f4f1e8}
 .msg b{color:#f5c96a;display:block;margin-bottom:6px}
 </style>
 </head>
@@ -96,6 +100,19 @@ nav button{margin:0}
     <label class="check"><input id="so" type="checkbox">افتح الرسايل لأصحابها</label>
     <label class="check"><input id="sx" type="checkbox">اقفل المنصة كلها</label>
     <button id="saveBtn">حفظ الإعدادات</button>
+  </div>
+  <div id="unlock" hidden>
+    <img id="whoPhoto" class="avatar" alt="" hidden>
+    <h2 id="who" class="note"></h2>
+    <label for="mp">باسورد صاحب الملف</label><input id="mp" type="password" autocomplete="off">
+    <button id="unlockBtn">دخول</button>
+    <button class="back">رجوع للملفات</button>
+  </div>
+  <div id="msgs" hidden>
+    <h2 id="who2" class="note"></h2>
+    <div class="two"><button id="recvBtn">📥 المستلمة</button><button id="sentBtn">📤 المرسلة</button></div>
+    <div id="msgList"></div>
+    <button class="back">رجوع للملفات</button>
   </div>
 </section>
 <p id="status" role="status"></p>
@@ -277,35 +294,83 @@ busy($("sendBtn"), async () => {
   $("status").textContent = "رسالتك وصلت 💌";
 });
 
-// الأدمن: معرفة الراسل بباسورد صاحب الرسالة
-function revealBox(p) {
-  const wrap = document.createElement("div"), input = document.createElement("input"), out = document.createElement("div");
-  wrap.hidden = true;
-  input.type = "password";
-  input.autocomplete = "off";
-  input.placeholder = "باسورد " + p.name;
-  input.style.marginTop = "8px";
-  const run = button("اعرض الرسايل", async () => {
-    out.replaceChildren();
-    const salt = await admin("person_salt", { p_id: p.id });
-    const { key, auth } = await derive(input.value, salt);
-    const box = await admin("reveal", { p_person: p.id, p_auth: auth });
-    input.value = "";
-    const priv = await privateKey(key, box);
-    for (const item of box.messages) {
-      let m;
-      try { m = await decrypt(priv, item.payload); } catch { continue; }
-      out.append(card("الاسم اللي ظهر: " + (m.from || "مجهول"), m.text,
-        "الراسل الحقيقي: " + (item.sender || "غير معروف")));
-    }
-    $("status").textContent = out.children.length ? "" : "مفيش رسايل";
-  });
-  const hide = document.createElement("button");
-  hide.textContent = "إخفاء";
-  hide.onclick = () => { out.replaceChildren(); input.value = ""; wrap.hidden = true; };
-  wrap.append(input, run, out, hide);
-  return wrap;
+// الأدمن: واجهة باسورد الملف، وبعدها واجهة الرسايل
+let target = null, opened = { recv: [], sent: [] };
+
+function adminView(name) {
+  for (const v of ["panel", "unlock", "msgs"]) $(v).hidden = v !== name;
+  $("status").textContent = "";
+  $("mp").value = "";
+  scrollTo(0, 0);
 }
+
+function openUnlock(p) {
+  target = p;
+  $("who").textContent = $("who2").textContent = p.name;
+  setPhoto("whoPhoto", p.photo);
+  adminView("unlock");
+}
+
+function closeMessages() {
+  target = null;
+  opened = { recv: [], sent: [] };
+  $("msgList").replaceChildren();
+  adminView("panel");
+}
+
+const when = at => at
+  ? new Date(at).toLocaleString("ar-EG-u-nu-latn", { dateStyle: "short", timeStyle: "short" })
+  : "بدون تاريخ";
+
+function adminCard(m) {
+  const c = document.createElement("div");
+  c.className = "msg";
+  for (const [cls, value] of [["meta", "من: " + m.from], ["meta", "إلى: " + m.to], ["time", when(m.at)], ["", m.text]]) {
+    const line = document.createElement("div");
+    line.className = cls;
+    line.textContent = value;
+    c.append(line);
+  }
+  return c;
+}
+
+function showTab(tab) {
+  $("recvBtn").classList.toggle("off", tab !== "recv");
+  $("sentBtn").classList.toggle("off", tab !== "sent");
+  $("msgList").replaceChildren(...opened[tab].map(adminCard));
+  $("status").textContent = opened[tab].length ? "" : "مفيش رسايل";
+}
+
+busy($("unlockBtn"), async () => {
+  const person = target;
+  const salt = await admin("person_salt", { p_id: person.id });
+  const { key, auth } = await derive($("mp").value, salt);
+  const box = await admin("reveal", { p_person: person.id, p_auth: auth });
+  const priv = await privateKey(key, box);
+  const read = async (items, build) => {
+    const out = [];
+    for (const item of items) {
+      try { out.push(build(await decrypt(priv, item.payload), item)); } catch (e) { console.error(e); }
+    }
+    return out;
+  };
+  const recv = await read(box.received, (m, item) => {
+    const real = item.sender || "غير معروف", shown = m.from || "مجهول";
+    return { from: real === shown ? real : `${real} (ظهر له: ${shown})`, to: person.name, at: item.at, text: m.text };
+  });
+  const sent = await read(box.sent, (m, item) => ({
+    from: m.from && m.from !== person.name ? `${person.name} (ظهر له: ${m.from})` : m.from ? person.name : `${person.name} (ظهر له: مجهول)`,
+    to: m.to, at: item.at, text: m.text
+  }));
+  if (target !== person) return;
+  opened = { recv, sent };
+  adminView("msgs");
+  showTab("recv");
+});
+
+$("recvBtn").onclick = () => showTab("recv");
+$("sentBtn").onclick = () => showTab("sent");
+for (const b of document.querySelectorAll(".back")) b.onclick = closeMessages;
 
 const params = new URLSearchParams(location.search);
 const code = params.get("code");
@@ -372,10 +437,10 @@ async function loadRows() {
       }));
     row.append(face, name, bar);
     if (p.active) {
-      const panel = revealBox(p), open = document.createElement("button");
-      open.textContent = "🔎 اعرف الراسل";
-      open.onclick = () => { panel.hidden = !panel.hidden; };
-      row.append(open, panel);
+      const see = document.createElement("button");
+      see.textContent = "📨 اعرض الرسايل";
+      see.onclick = () => openUnlock(p);
+      row.append(see);
     }
     return row;
   }));
