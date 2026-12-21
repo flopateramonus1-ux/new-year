@@ -28,7 +28,7 @@ section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
 #sky{position:fixed;inset:0;z-index:-1;pointer-events:none}
 .avatar{display:block;width:120px;height:120px;border-radius:50%;object-fit:cover;margin:4px auto 8px;border:3px solid #f5c96a}
 .row .avatar{width:64px;height:64px}
-#hello,.note{text-align:center}
+#hello,#meName,.note{text-align:center}
 .note{font-size:14px;opacity:.85}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
@@ -58,7 +58,7 @@ nav button{margin:0}
 
 <section id="signin" hidden>
   <img id="mePhoto" class="avatar" alt="" hidden>
-  <label for="me">اسمك</label><select id="me"></select>
+  <h2 id="meName"></h2>
   <label for="pass">الباسورد</label><input id="pass" type="password">
   <button id="signBtn">دخول</button>
 </section>
@@ -129,7 +129,7 @@ const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 const RSA = { name: "RSA-OAEP", hash: "SHA-256" };
-let people = [];
+let people = [], member = null;
 
 async function rpc(fn, args = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -218,9 +218,10 @@ async function squarePhoto(file) {
 }
 
 async function loadPeople() {
-  people = await rpc("list_people");
-  for (const id of ["to", "me"]) $(id).replaceChildren(...people.map(p => new Option(p.name, p.id)));
-  for (const id of ["to", "me"]) { $(id).onchange = () => showPhoto(id); showPhoto(id); }
+  people = await rpc("list_people", { p_person: session.id, p_auth: session.auth });
+  $("to").replaceChildren(...people.map(p => new Option(p.name, p.id)));
+  $("to").onchange = () => showPhoto("to");
+  showPhoto("to");
 }
 
 let session = null; // بيانات الدخول، في الذاكرة بس
@@ -272,12 +273,11 @@ async function openSent() {
 }
 
 busy($("signBtn"), async () => {
-  const person = people.find(p => p.id === $("me").value);
-  if (!person) { $("status").textContent = "اختار اسمك"; return; }
-  const { key, auth } = await derive($("pass").value, person.salt);
-  await rpc("check_person", { p_person: person.id, p_auth: auth });
-  session = { id: person.id, publicKey: person.public_key, key, auth };
+  const { key, auth } = await derive($("pass").value, member.salt);
+  await rpc("check_person", { p_person: member.id, p_auth: auth });
+  session = { id: member.id, publicKey: member.public_key, key, auth };
   $("pass").value = "";
+  await loadPeople();
   if (config.sending) show("send"); else await openInbox();
 });
 
@@ -402,7 +402,7 @@ async function loadRows() {
     bar.className = "bar";
     name.textContent = p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
     const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
-    if (!p.active) bar.append(button("انسخ اللينك", async () => {
+    bar.append(button(p.active ? "انسخ لينك الدخول" : "انسخ اللينك", async () => {
       const link = location.origin + location.pathname + "?code=" + p.code;
       try { await navigator.clipboard.writeText(link); $("status").textContent = "اتنسخ لينك " + p.name; }
       catch { prompt("انسخ اللينك", link); $("status").textContent = ""; }
@@ -500,10 +500,11 @@ busy($("actBtn"), async () => {
     await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   const ok = await rpc("activate", { p_code: code, p_public: b64(pub), p_private: b64(priv), p_salt: salt, p_iv: b64(iv), p_auth: auth });
   if (!ok) throw new Error("used link");
-  history.replaceState(null, "", location.pathname);
+  const publicKey = b64(pub);
+  member = { ...member, active: true, salt, public_key: publicKey };
+  session = { id: member.id, publicKey, key, auth };
   await loadPeople();
-  show("signin");
-  $("status").textContent = "حسابك اتفعل ✅ ادخل بالباسورد";
+  if (config.sending) { show("send"); $("status").textContent = "حسابك اتفعل ✅"; } else await openInbox();
 });
 
 const failed = e => { console.error(e); $("status").textContent = "حصلت مشكلة، جرب تاني"; };
@@ -519,19 +520,16 @@ $("tabSent").onclick = () => openSent().catch(failed);
       show(""); $("status").textContent = "المنصة اتقفلت. كل سنة وانتم طيبين 🎉"; return;
     }
     $("tabSend").hidden = !config.sending;
-    if (code) {
-      const name = await rpc("invite_name", { p_code: code });
-      if (name) {
-        show("activate"); $("hello").textContent = "أهلاً " + name;
-        rpc("invite_photo", { p_code: code }).then(src => setPhoto("helloPhoto", src)).catch(console.error);
-        return;
-      }
-      $("status").textContent = "اللينك ده اتفعل قبل كده أو مش صحيح";
+    if (!code) { show(""); $("status").textContent = "افتح اللينك الخاص بيك اللي الأدمن بعتهولك"; return; }
+    member = await rpc("member_by_code", { p_code: code });
+    if (!member) { show(""); $("status").textContent = "اللينك مش صحيح"; return; }
+    if (!member.active) {
+      show("activate"); $("hello").textContent = "أهلاً " + member.name; setPhoto("helloPhoto", member.photo);
+      return;
     }
-    await loadPeople();
-    const note = $("status").textContent;
+    $("meName").textContent = member.name;
+    setPhoto("mePhoto", member.photo);
     show("signin");
-    $("status").textContent = note;
   } catch (e) {
     console.error(e);
     $("status").textContent = "مش قادر أوصل لقاعدة البيانات، راجع الإعدادات";
