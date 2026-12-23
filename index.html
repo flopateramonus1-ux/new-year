@@ -92,6 +92,17 @@ details.add summary{cursor:pointer;font-weight:700;color:#f5c96a}
 .mbar{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 10px}
 .mbar button{width:auto;flex:1 1 44%;margin:0;padding:9px 6px;font-size:13px}
 .mbar button.danger{background:#7a2a3a;color:#fff}
+#links{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 12px;margin:-10px 0 18px}
+.lk{display:flex;flex-direction:column;align-items:center;gap:4px;width:68px;color:#f4f1e8;text-decoration:none;font-size:11px;text-align:center;line-height:1.25}
+.lk .ic{width:50px;height:50px;border-radius:50%;object-fit:cover;border:2px solid #f5c96a;background:#1b1e48;box-shadow:0 0 10px rgba(245,201,106,.45),0 3px 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#f5c96a;font-weight:700;font-size:20px;transition:transform .15s}
+.lk:hover .ic,.lk:focus-visible .ic{transform:scale(1.1)}
+.lk span{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lkrow{background:#24275a;border-radius:12px;padding:10px;margin-top:8px;display:flex;gap:10px;align-items:center}
+.lkrow .ic{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #f5c96a;flex:none;background:#1b1e48;display:flex;align-items:center;justify-content:center;color:#f5c96a;font-weight:700}
+.lkrow .col{flex:1;min-width:0}
+.lkrow small{display:block;direction:ltr;text-align:left;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lkrow .acts{display:flex;gap:6px;margin-top:6px}
+.lkrow .acts button{margin:0;padding:6px 4px;font-size:13px;flex:1}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
@@ -121,6 +132,7 @@ nav button{margin:0}
 <main>
 <img id="logo" alt="" hidden>
 <h1 id="title">رسايل راس السنة</h1>
+<nav id="links" aria-label="روابط" hidden></nav>
 <nav id="tabs"><button id="tabSend">ابعت رسالة</button><button id="tabInbox">📥 اتبعتلي</button><button id="tabSent">📤 أنا بعت</button></nav>
 
 <div id="home" hidden>
@@ -218,6 +230,15 @@ nav button{margin:0}
       <label for="ct">الجملة</label><input id="ct" maxlength="150">
       <label for="cf">صورتك</label><input id="cf" type="file" accept="image/*">
       <button id="cSave">حفظ التوقيع</button>
+      <hr>
+      <h3>🔗 الروابط اللي تحت العنوان <span id="lkCount"></span></h3>
+      <div id="lkList"></div>
+      <h4 id="lkFormTitle">➕ رابط جديد</h4>
+      <label for="lkName">الاسم (يظهر تحت الأيقونة)</label><input id="lkName" maxlength="30">
+      <label for="lkUrl">الرابط</label><input id="lkUrl" type="text" inputmode="url" dir="ltr" placeholder="https://" autocomplete="off">
+      <label for="lkIcon">صورة الأيقونة</label><input id="lkIcon" type="file" accept="image/*">
+      <button id="lkSave">ضيف الرابط</button>
+      <button id="lkCancel" hidden>إلغاء التعديل</button>
     </div>
 
     <div class="atab" id="tab-ctrl" hidden>
@@ -268,7 +289,7 @@ const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 const RSA = { name: "RSA-OAEP", hash: "SHA-256" };
-let people = [], member = null;
+let people = [], member = null, linkItems = [];
 
 async function rpc(fn, args = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -310,6 +331,7 @@ async function decrypt(priv, payload) {
 function show(name) {
   for (const s of ["signin", "send", "inbox", "sent", "activate", "admin"]) $(s).hidden = s !== name;
   $("tabs").hidden = !["send", "inbox", "sent"].includes(name);
+  $("links").hidden = !linkItems.length || name === "admin";
   $("home").hidden = name !== "home";
   if (name === "home") tickCount();
   $("welcome").hidden = !!config.closed;
@@ -331,6 +353,7 @@ function busy(button, action) {
       const msg = String(e.message);
       $("status").textContent = msg.includes("wrong password") ? "الباسورد غلط"
         : msg.includes("not opened") ? "الرسايل لسه متفتحتش"
+        : msg.includes("max links") ? "وصلت للحد الأقصى: 8 روابط"
         : "حصلت مشكلة، جرب تاني";
     }
     button.disabled = false;
@@ -708,6 +731,7 @@ busy($("loginBtn"), async () => {
   await loadRows();
   await loadConfig();
   await loadGallery();
+  await loadLinks();
   $("ct").value = config.credit || "";
   creditPhoto = config.credit_photo || "";
   $("st").value = config.title;
@@ -1146,6 +1170,117 @@ async function saveImage(m) {
   $("status").textContent = "الصورة اتحفظت 📸";
 }
 
+// ===== الروابط اللي تحت العنوان =====
+const safeUrl = u => /^https:\/\/[^\s/]+\.[^\s]+$/i.test(u || "");
+let editingLink = null, linkIcon = "";
+
+function iconEl(item, cls) {
+  let el;
+  if (item.icon) { el = document.createElement("img"); el.src = item.icon; el.alt = ""; }
+  else { el = document.createElement("span"); el.textContent = [...item.title][0] || "?"; }
+  el.className = cls;
+  return el;
+}
+
+function renderLinks() {
+  $("links").replaceChildren(...linkItems.filter(l => safeUrl(l.url)).map(l => {
+    const a = document.createElement("a"), t = document.createElement("span");
+    a.className = "lk"; a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = l.title;
+    t.textContent = l.title;
+    a.append(iconEl(l, "ic"), t);
+    return a;
+  }));
+  $("links").hidden = !linkItems.length || !$("admin").hidden;
+}
+
+async function loadLinks() {
+  linkItems = await rpc("site_links");
+  renderLinks();
+  renderLinkAdmin();
+}
+
+async function squarePng(file, size = 96) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+  img.close();
+  return c.toDataURL("image/png");
+}
+
+function normalizeUrl(v) {
+  let t = v.trim();
+  if (!t) return "";
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) t = "https://" + t;
+  return t.replace(/^http:\/\//i, "https://");
+}
+
+function resetLinkForm() {
+  editingLink = null; linkIcon = "";
+  $("lkName").value = ""; $("lkUrl").value = ""; $("lkIcon").value = "";
+  $("lkFormTitle").textContent = "➕ رابط جديد";
+  $("lkSave").textContent = "ضيف الرابط";
+  $("lkCancel").hidden = true;
+}
+
+async function moveLink(i, dir) {
+  const ids = linkItems.map(l => l.id), j = i + dir;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await admin("admin_links_order", { p_ids: ids });
+  await loadLinks();
+}
+
+function renderLinkAdmin() {
+  $("lkCount").textContent = "(" + linkItems.length + " من 8)";
+  $("lkList").replaceChildren(...linkItems.map((l, i) => {
+    const row = document.createElement("div"), col = document.createElement("div"), name = document.createElement("b");
+    const url = document.createElement("small"), acts = document.createElement("div");
+    row.className = "lkrow"; col.className = "col"; acts.className = "acts";
+    name.textContent = l.title; url.textContent = l.url;
+    acts.append(
+      button("▲", () => moveLink(i, -1)),
+      button("▼", () => moveLink(i, 1)),
+      button("✏️ تعديل", async () => {
+        editingLink = l; linkIcon = "";
+        $("lkName").value = l.title; $("lkUrl").value = l.url; $("lkIcon").value = "";
+        $("lkFormTitle").textContent = "✏️ تعديل: " + l.title;
+        $("lkSave").textContent = "حفظ التعديل";
+        $("lkCancel").hidden = false;
+        $("lkName").scrollIntoView({ block: "center" });
+        $("status").textContent = "اتحمّل في الخانات تحت، لو مش هتغير الصورة سيبها";
+      }),
+      button("🗑", async () => {
+        if (!confirm("تمسح رابط " + l.title + "؟")) { $("status").textContent = ""; return; }
+        await admin("admin_link_delete", { p_id: l.id });
+        if (editingLink && editingLink.id === l.id) resetLinkForm();
+        await loadLinks();
+        $("status").textContent = "اتمسح ✅";
+      }));
+    col.append(name, url, acts);
+    row.append(iconEl(l, "ic"), col);
+    return row;
+  }));
+}
+
+$("lkIcon").onchange = async () => {
+  try { linkIcon = await squarePng($("lkIcon").files[0]); $("status").textContent = "الصورة جاهزة، اضغط حفظ"; }
+  catch { linkIcon = ""; $("status").textContent = "الصورة دي مش نافعة، جرب غيرها"; }
+};
+$("lkCancel").onclick = () => { resetLinkForm(); $("status").textContent = ""; };
+
+busy($("lkSave"), async () => {
+  const title = $("lkName").value.trim(), url = normalizeUrl($("lkUrl").value);
+  if (!title) { $("status").textContent = "اكتب اسم للرابط"; return; }
+  if (!safeUrl(url)) { $("status").textContent = "الرابط مش صحيح، لازم يبدأ بـ https://"; return; }
+  await admin("admin_link_save", { p_id: editingLink ? editingLink.id : null, p_title: title, p_url: url, p_icon: linkIcon });
+  const wasEditing = !!editingLink;
+  resetLinkForm();
+  await loadLinks();
+  $("status").textContent = wasEditing ? "اتعدّل ✅" : "اتضاف ✅";
+});
+
 busy($("actBtn"), async () => {
   const pass = $("p1").value;
   if (pass.length < 10 || pass !== $("p2").value) {
@@ -1175,6 +1310,7 @@ $("tabSent").onclick = () => openSent().catch(failed);
 (async () => {
   try {
     await loadConfig();
+    loadLinks().catch(console.error);
     if (params.has("admin")) { show("admin"); return; }
     if (config.closed) {
       show("home"); $("status").textContent = "المنصة اتقفلت. كل سنة وانتم طيبين 🎉"; return;
