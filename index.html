@@ -63,6 +63,18 @@ section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
 .gcard img,.qrow img{width:64px;height:64px;border-radius:8px;object-fit:cover;flex:none}
 .gcard .col,.qrow .col{flex:1;min-width:0}
 .gcard button,.qrow button{margin-top:6px;padding:8px;font-size:13px}
+#count{text-align:center;margin:14px 0 0}
+#count .nums{display:flex;gap:8px;justify-content:center;direction:ltr}
+#count .box{background:#1b1e48cc;border:1px solid #f5c96a66;border-radius:12px;padding:8px 6px;min-width:64px}
+#count .box b{display:block;font-size:24px;color:#f5c96a;font-variant-numeric:tabular-nums}
+#count .box span{font-size:12px;opacity:.8}
+#count .done{font-size:20px;color:#f5c96a;font-weight:700}
+#fw{position:fixed;inset:0;z-index:30;pointer-events:none;width:100%;height:100%}
+.msg .save{background:#1b1e48;color:#f5c96a;border:1px solid #f5c96a66;margin-top:12px;padding:8px;font-size:14px}
+#stats{background:#24275a;border-radius:12px;padding:12px;margin-top:12px;text-align:center}
+#stats .big{font-size:18px;color:#f5c96a;font-weight:700}
+#stats .waiting{font-size:13px;opacity:.85;margin-top:6px;overflow-wrap:anywhere}
+#qs{margin-top:12px}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
@@ -81,6 +93,11 @@ nav button{margin:0}
 .two button.off{background:#24275a;color:#f4f1e8}
 .msg b{color:#f5c96a;display:block;margin-bottom:6px}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#101233">
+<meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -102,8 +119,10 @@ nav button{margin:0}
     </svg>
     <div id="topStar"><img id="topLogo" alt="" hidden><span id="topEmoji">⭐</span></div>
   </div>
+  <div id="count" aria-live="off"></div>
   <button id="allBtn" hidden>📷 كل الصور</button>
 </div>
+<canvas id="fw" hidden aria-hidden="true"></canvas>
 
 <section id="signin" hidden>
   <img id="mePhoto" class="avatar" alt="" hidden>
@@ -140,6 +159,8 @@ nav button{margin:0}
   <div id="panel" hidden>
     <label for="names">ضيف أسماء (كل اسم في سطر)</label><textarea id="names"></textarea>
     <button id="addBtn">ضيف</button>
+    <div id="stats"></div>
+    <input id="qs" type="search" placeholder="🔎 ابحث بالاسم" autocomplete="off">
     <div id="rows"></div>
     <hr>
     <h3>🎄 معرض الصور <span id="galCount"></span></h3>
@@ -246,6 +267,7 @@ function show(name) {
   for (const s of ["signin", "send", "inbox", "sent", "activate", "admin"]) $(s).hidden = s !== name;
   $("tabs").hidden = !["send", "inbox", "sent"].includes(name);
   $("home").hidden = name !== "home";
+  if (name === "home") tickCount();
   $("welcome").hidden = !!config.closed;
   $("logo").hidden = !logo || name === "home";
   $("creditPhoto").hidden = !(name === "home" && config.credit_photo);
@@ -299,6 +321,9 @@ async function squarePhoto(file, size = 256, q = .8) {
 async function loadPeople() {
   people = await rpc("list_people", { p_person: session.id, p_auth: session.auth });
   $("to").replaceChildren(...people.map(p => new Option(p.name, p.id)));
+  // أول اسم في القايمة (الأدمن بيثبّته)، إلا لو هو نفس الشخص اللي داخل
+  const first = people.find(p => p.id !== session.id);
+  if (first) $("to").value = first.id;
   $("to").onchange = () => showPhoto("to");
   showPhoto("to");
 }
@@ -333,9 +358,16 @@ async function openInbox() {
   for (const payload of box.messages) {
     let m;
     try { m = await decrypt(priv, payload); } catch { continue; }
-    $("list").append(card("من: " + (m.from || "مجهول"), m.text));
+    const c = card("من: " + (m.from || "مجهول"), m.text), save = document.createElement("button");
+    save.className = "save";
+    save.textContent = "📸 احفظ كصورة";
+    save.onclick = () => saveImage(m).catch(e => { console.error(e); $("status").textContent = "مقدرتش أعمل الصورة، جرب تاني"; });
+    c.append(save);
+    $("list").append(c);
   }
-  $("status").textContent = $("list").children.length ? "" : "مفيش رسايل لسه";
+  const n = $("list").children.length;
+  $("status").textContent = n ? `وصلك ${n} رسالة 🎉` : "مفيش رسايل لسه";
+  if (n) fireworks();
 }
 
 async function openSent() {
@@ -478,13 +510,37 @@ function button(label, action) {
   return b;
 }
 
+function applyFilter() {
+  const q = $("qs").value.trim().toLowerCase();
+  let shown = 0;
+  for (const r of $("rows").children) {
+    const ok = !q || (r.dataset.name || "").includes(q);
+    r.hidden = !ok;
+    if (ok) shown++;
+  }
+  if (q) $("status").textContent = shown ? "" : "مفيش اسم بالشكل ده";
+}
+$("qs").oninput = applyFilter;
+
+function renderStats(list, messages) {
+  const waiting = list.filter(p => !p.active), box = $("stats");
+  const big = document.createElement("div"), w = document.createElement("div");
+  big.className = "big";
+  big.textContent = `✅ ${list.length - waiting.length} فعّلوا من ${list.length} · 💌 ${messages} رسالة`;
+  w.className = "waiting";
+  w.textContent = waiting.length ? "⏳ لسه ما فعّلوش: " + waiting.map(p => p.name).join("، ") : "🎉 الكل فعّل حسابه";
+  box.replaceChildren(big, w);
+}
+
 async function loadRows() {
   const list = await admin("admin_list");
+  admin("admin_stats").then(s => renderStats(list, s.messages)).catch(e => { console.error(e); renderStats(list, "؟"); });
   $("rows").replaceChildren(...list.map(p => {
     const row = document.createElement("div"), name = document.createElement("b"), bar = document.createElement("div");
     row.className = "row";
+    row.dataset.name = p.name.toLowerCase();
     bar.className = "bar";
-    name.textContent = p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
+    name.textContent = (p.pinned ? "📌 " : "") + p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
     const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
     bar.append(button(p.active ? "انسخ لينك الدخول" : "انسخ اللينك", async () => {
       const link = location.origin + location.pathname + "?code=" + p.code;
@@ -505,6 +561,10 @@ async function loadRows() {
     const pick = document.createElement("button");
     pick.textContent = "صورة";
     pick.onclick = () => file.click();
+    if (p.active) bar.append(button(p.pinned ? "📌 شيل التثبيت" : "📌 خليه الأول", async () => {
+      await admin("admin_pin", { p_id: p.id });
+      await done();
+    }));
     bar.append(pick,
       button("تعديل", async () => {
         const n = prompt("الاسم الجديد", p.name);
@@ -528,6 +588,7 @@ async function loadRows() {
     }
     return row;
   }));
+  applyFilter();
 }
 
 busy($("loginBtn"), async () => {
@@ -843,6 +904,132 @@ $("viewer").addEventListener("touchend", e => {
   touchX = null;
   if (Math.abs(dx) > 50) openViewer(vIdx + (dx < 0 ? 1 : -1));
 });
+
+// ===== العدّاد التنازلي (منتصف ليلة 1 يناير بتوقيت القاهرة) =====
+const NEW_YEAR = Date.UTC(2026, 11, 31, 22, 0, 0);
+function tickCount() {
+  const el = $("count");
+  if ($("home").hidden) return;
+  const left = NEW_YEAR - Date.now();
+  if (left <= 0 || config.opened) {
+    if (!el.firstChild || !el.firstChild.classList || !el.firstChild.classList.contains("done")) {
+      const d = document.createElement("div");
+      d.className = "done";
+      d.textContent = config.opened ? "🎁 الرسايل اتفتحت، كل سنة وانتم طيبين" : "🎉 كل سنة وانتم طيبين";
+      el.replaceChildren(d);
+    }
+    return;
+  }
+  const s = Math.floor(left / 1000), parts = [[Math.floor(s / 86400), "يوم"], [Math.floor(s % 86400 / 3600), "ساعة"], [Math.floor(s % 3600 / 60), "دقيقة"], [s % 60, "ثانية"]];
+  if (!el.querySelector(".nums")) {
+    const t = document.createElement("div"), nums = document.createElement("div");
+    t.textContent = "⏳ فاضل على راس السنة";
+    nums.className = "nums";
+    for (const [, label] of parts) {
+      const b = document.createElement("div"), v = document.createElement("b"), l = document.createElement("span");
+      b.className = "box"; l.textContent = label;
+      b.append(v, l);
+      nums.append(b);
+    }
+    el.replaceChildren(t, nums);
+  }
+  [...el.querySelectorAll(".box b")].forEach((v, i) => { v.textContent = String(parts[i][0]).padStart(2, "0"); });
+}
+setInterval(tickCount, 1000);
+
+// ===== ألعاب نارية =====
+function fireworks() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const c = $("fw"), x = c.getContext("2d"), d = devicePixelRatio || 1;
+  c.hidden = false;
+  c.width = innerWidth * d; c.height = innerHeight * d;
+  x.setTransform(d, 0, 0, d, 0, 0);
+  const bits = [], end = performance.now() + 6000;
+  let last = performance.now(), next = 0;
+  function frame(t) {
+    const dt = Math.min(.05, (t - last) / 1000); last = t;
+    x.globalCompositeOperation = "destination-out";
+    x.fillStyle = "rgba(0,0,0,.22)";
+    x.fillRect(0, 0, innerWidth, innerHeight);
+    x.globalCompositeOperation = "lighter";
+    if (t < end && t > next) {
+      next = t + 350 + Math.random() * 350;
+      const cx = innerWidth * (.15 + Math.random() * .7), cy = innerHeight * (.15 + Math.random() * .4);
+      const hue = Math.floor(Math.random() * 360);
+      for (let i = 0; i < 46; i++) {
+        const a = Math.random() * 6.283, v = 60 + Math.random() * 190;
+        bits.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, hue: hue + Math.random() * 40 });
+      }
+    }
+    for (let i = bits.length - 1; i >= 0; i--) {
+      const b = bits[i];
+      b.vy += 120 * dt; b.vx *= .985; b.vy *= .985;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt * .7;
+      if (b.life <= 0) { bits.splice(i, 1); continue; }
+      x.fillStyle = `hsla(${b.hue},100%,62%,${b.life})`;
+      x.beginPath(); x.arc(b.x, b.y, 2.2, 0, 6.29); x.fill();
+    }
+    if (t < end || bits.length) requestAnimationFrame(frame);
+    else { x.clearRect(0, 0, innerWidth, innerHeight); c.hidden = true; }
+  }
+  requestAnimationFrame(frame);
+}
+
+// ===== حفظ الرسالة كصورة =====
+function wrapLines(x, text, maxW) {
+  const lines = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const test = line ? line + " " + word : word;
+      if (x.measureText(test).width > maxW && line) { lines.push(line); line = word; } else line = test;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+async function saveImage(m) {
+  const W = 1080, pad = 80, inner = W - pad * 2, font = "system-ui, Tahoma, Arial, sans-serif";
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = `44px ${font}`;
+  const lines = wrapLines(probe, m.text, inner);
+  const H = Math.max(900, 420 + lines.length * 72 + 200);
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#2a1f63"); g.addColorStop(1, "#0b0c26");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) {
+    x.globalAlpha = .3 + Math.random() * .6;
+    x.fillStyle = Math.random() < .2 ? "#f5c96a" : "#fff";
+    x.beginPath(); x.arc(Math.random() * W, Math.random() * H, Math.random() * 2.2 + .6, 0, 6.29); x.fill();
+  }
+  x.globalAlpha = 1;
+  x.strokeStyle = "#f5c96a"; x.lineWidth = 6;
+  x.beginPath(); x.roundRect(30, 30, W - 60, H - 60, 36); x.stroke();
+  x.direction = "rtl"; x.textAlign = "center";
+  x.fillStyle = "#f5c96a"; x.font = `bold 52px ${font}`;
+  x.fillText(config.title || "", W / 2, 130);
+  x.font = `bold 46px ${font}`;
+  x.fillText("من: " + (m.from || "مجهول"), W / 2, 230);
+  x.fillStyle = "#f4f1e8"; x.font = `44px ${font}`;
+  x.textAlign = "right";
+  lines.forEach((l, i) => x.fillText(l, W - pad, 340 + i * 72));
+  x.textAlign = "center"; x.fillStyle = "#f5c96a"; x.font = `40px ${font}`;
+  x.fillText("🎄 كل سنة وانتم طيبين 🎄", W / 2, H - 90);
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  const file = new File([blob], "رسالة-راس-السنة.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = file.name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("status").textContent = "الصورة اتحفظت 📸";
+}
 
 busy($("actBtn"), async () => {
   const pass = $("p1").value;
