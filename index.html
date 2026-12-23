@@ -75,6 +75,23 @@ section{box-shadow:0 10px 40px rgba(0,0,0,.45)}
 #stats .big{font-size:18px;color:#f5c96a;font-weight:700}
 #stats .waiting{font-size:13px;opacity:.85;margin-top:6px;overflow-wrap:anywhere}
 #qs{margin-top:12px}
+#atabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:sticky;top:0;z-index:5;background:#1b1e48;padding:6px 0 10px}
+#atabs button{margin:0;padding:10px 2px;font-size:13px}
+#atabs button.off{background:#24275a;color:#f4f1e8}
+details.add{background:#24275a;border-radius:12px;padding:10px 12px;margin-top:12px}
+details.add summary{cursor:pointer;font-weight:700;color:#f5c96a}
+.tools{display:grid;grid-template-columns:1fr;gap:0}
+#memCount{text-align:center;font-size:13px;opacity:.8;margin-top:8px}
+.mrow{background:#24275a;border-radius:12px;margin-top:8px;overflow:hidden}
+.mhead{display:flex;align-items:center;gap:10px;padding:10px;cursor:pointer}
+.mhead .face{width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #f5c96a;flex:none;background:#1b1e48;color:#f5c96a;display:flex;align-items:center;justify-content:center;font-weight:700}
+.mhead .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.mhead .nm b{display:block}
+.mhead .nm small{opacity:.8}
+.mhead .badge{background:#f5c96a;color:#101233;border-radius:999px;padding:2px 10px;font-weight:700;font-size:13px}
+.mbar{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 10px}
+.mbar button{width:auto;flex:1 1 44%;margin:0;padding:9px 6px;font-size:13px}
+.mbar button.danger{background:#7a2a3a;color:#fff}
 h1{text-shadow:0 2px 12px #000;text-align:center;color:#f5c96a;margin:8px 0 24px}
 nav{display:flex;gap:8px;margin-bottom:16px}
 nav button{background:#24275a;color:#f4f1e8}
@@ -157,31 +174,58 @@ nav button{margin:0}
     <button id="loginBtn">دخول</button>
   </div>
   <div id="panel" hidden>
-    <label for="names">ضيف أسماء (كل اسم في سطر)</label><textarea id="names"></textarea>
-    <button id="addBtn">ضيف</button>
-    <div id="stats"></div>
-    <input id="qs" type="search" placeholder="🔎 ابحث بالاسم" autocomplete="off">
-    <div id="rows"></div>
-    <hr>
-    <h3>🎄 معرض الصور <span id="galCount"></span></h3>
-    <label for="gf">اختار صور (ينفع كذا صورة مرة واحدة)</label>
-    <input id="gf" type="file" accept="image/*" multiple>
-    <div id="pendingList"></div>
-    <button id="gUp" hidden>ارفع</button>
-    <div id="galList"></div>
-    <hr>
-    <h3>التوقيع اللي تحت الموقع</h3>
-    <label for="ct">الجملة</label><input id="ct" maxlength="150">
-    <label for="cf">صورتك</label><input id="cf" type="file" accept="image/*">
-    <button id="cSave">حفظ التوقيع</button>
-    <hr>
-    <label for="st">عنوان المجموعة</label><input id="st">
-    <label for="sl">اللوجو</label><input id="sl" type="file" accept="image/*">
-    <label for="sc">لون الخلفية (اختار لون غامق)</label><input id="sc" type="color">
-    <label class="check"><input id="ss" type="checkbox">استقبال رسايل شغال</label>
-    <label class="check"><input id="so" type="checkbox">افتح الرسايل لأصحابها</label>
-    <label class="check"><input id="sx" type="checkbox">اقفل المنصة كلها</label>
-    <button id="saveBtn">حفظ الإعدادات</button>
+    <div id="atabs">
+      <button data-tab="members">👥 الأعضاء</button>
+      <button data-tab="gallery">🎄 المعرض</button>
+      <button data-tab="look">🎨 الشكل</button>
+      <button data-tab="ctrl">⚙️ التحكم</button>
+    </div>
+
+    <div class="atab" id="tab-members">
+      <div id="stats"></div>
+      <details class="add"><summary>➕ إضافة أسماء</summary>
+        <label for="names">كل اسم في سطر</label><textarea id="names"></textarea>
+        <button id="addBtn">ضيف</button>
+      </details>
+      <label for="sortBy">الترتيب</label>
+      <select id="sortBy">
+        <option value="alpha">🔤 الكل، أبجدي</option>
+        <option value="recent">🕒 اللي فعّلوا، آخر تفعيل أولاً</option>
+        <option value="waiting">⏳ اللي لسه ما فعّلوش، أبجدي</option>
+        <option value="number">🔢 حسب الرقم</option>
+      </select>
+      <input id="qs" type="search" placeholder="🔎 ابحث بالاسم أو الرقم" autocomplete="off" style="margin-top:10px">
+      <div id="memCount"></div>
+      <div id="rows"></div>
+    </div>
+
+    <div class="atab" id="tab-gallery" hidden>
+      <h3>🎄 معرض الصور <span id="galCount"></span></h3>
+      <label for="gf">اختار صور (ينفع كذا صورة مرة واحدة)</label>
+      <input id="gf" type="file" accept="image/*" multiple>
+      <div id="pendingList"></div>
+      <button id="gUp" hidden>ارفع</button>
+      <div id="galList"></div>
+    </div>
+
+    <div class="atab" id="tab-look" hidden>
+      <label for="st">عنوان المجموعة</label><input id="st">
+      <label for="sl">اللوجو</label><input id="sl" type="file" accept="image/*">
+      <label for="sc">لون الخلفية (اختار لون غامق)</label><input id="sc" type="color">
+      <button id="saveBtn2">حفظ الشكل</button>
+      <hr>
+      <h3>التوقيع اللي تحت الموقع</h3>
+      <label for="ct">الجملة</label><input id="ct" maxlength="150">
+      <label for="cf">صورتك</label><input id="cf" type="file" accept="image/*">
+      <button id="cSave">حفظ التوقيع</button>
+    </div>
+
+    <div class="atab" id="tab-ctrl" hidden>
+      <label class="check"><input id="ss" type="checkbox">استقبال رسايل شغال</label>
+      <label class="check"><input id="so" type="checkbox">افتح الرسايل لأصحابها</label>
+      <label class="check"><input id="sx" type="checkbox">اقفل المنصة كلها</label>
+      <button id="saveBtn">حفظ الإعدادات</button>
+    </div>
   </div>
   <div id="unlock" hidden>
     <img id="whoPhoto" class="avatar" alt="" hidden>
@@ -510,17 +554,36 @@ function button(label, action) {
   return b;
 }
 
+let members = [], sortMode = "alpha";
+const openIds = new Set(), collator = new Intl.Collator("ar");
+const byName = (a, b) => collator.compare(a.name, b.name);
+const SORTS = {
+  alpha: l => [...l].sort(byName),
+  recent: l => l.filter(p => p.active).sort((a, b) => (b.at ? Date.parse(b.at) : -1) - (a.at ? Date.parse(a.at) : -1) || byName(a, b)),
+  waiting: l => l.filter(p => !p.active).sort(byName),
+  number: l => [...l].sort((a, b) => (a.no ?? Infinity) - (b.no ?? Infinity) || byName(a, b))
+};
+
 function applyFilter() {
   const q = $("qs").value.trim().toLowerCase();
   let shown = 0;
   for (const r of $("rows").children) {
-    const ok = !q || (r.dataset.name || "").includes(q);
+    const ok = !q || (r.dataset.name || "").includes(q) || r.dataset.no === q;
     r.hidden = !ok;
     if (ok) shown++;
   }
+  $("memCount").textContent = shown + " اسم";
   if (q) $("status").textContent = shown ? "" : "مفيش اسم بالشكل ده";
 }
 $("qs").oninput = applyFilter;
+$("sortBy").onchange = () => { sortMode = $("sortBy").value; renderRows(); };
+
+function adminTab(name) {
+  for (const t of document.querySelectorAll(".atab")) t.hidden = t.id !== "tab-" + name;
+  for (const b of document.querySelectorAll("#atabs button")) b.classList.toggle("off", b.dataset.tab !== name);
+  $("status").textContent = "";
+}
+for (const b of document.querySelectorAll("#atabs button")) b.onclick = () => adminTab(b.dataset.tab);
 
 function renderStats(list, messages) {
   const waiting = list.filter(p => !p.active), box = $("stats");
@@ -532,63 +595,112 @@ function renderStats(list, messages) {
   box.replaceChildren(big, w);
 }
 
-async function loadRows() {
-  const list = await admin("admin_list");
-  admin("admin_stats").then(s => renderStats(list, s.messages)).catch(e => { console.error(e); renderStats(list, "؟"); });
-  $("rows").replaceChildren(...list.map(p => {
-    const row = document.createElement("div"), name = document.createElement("b"), bar = document.createElement("div");
-    row.className = "row";
-    row.dataset.name = p.name.toLowerCase();
-    bar.className = "bar";
-    name.textContent = (p.pinned ? "📌 " : "") + p.name + (p.active ? " ✅ مفعّل" : " ⏳ لسه");
-    const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
-    bar.append(button(p.active ? "انسخ لينك الدخول" : "انسخ اللينك", async () => {
-      const link = location.origin + location.pathname + "?code=" + p.code;
-      try { await navigator.clipboard.writeText(link); $("status").textContent = "اتنسخ لينك " + p.name; }
-      catch { prompt("انسخ اللينك", link); $("status").textContent = ""; }
-    }));
-    const face = document.createElement("img"), file = document.createElement("input");
-    face.className = "avatar"; face.alt = ""; face.src = p.photo || ""; face.hidden = !p.photo;
-    file.type = "file"; file.accept = "image/*";
-    file.onchange = async () => {
-      try {
-        $("status").textContent = "لحظة…";
-        await admin("admin_photo", { p_id: p.id, p_photo: await squarePhoto(file.files[0]) });
-        await loadRows();
-        $("status").textContent = "الصورة اتحفظت ✅";
-      } catch (e) { console.error(e); $("status").textContent = "الصورة متحفظتش، جرب غيرها"; }
-    };
-    const pick = document.createElement("button");
-    pick.textContent = "صورة";
-    pick.onclick = () => file.click();
-    if (p.active) bar.append(button(p.pinned ? "📌 شيل التثبيت" : "📌 خليه الأول", async () => {
-      await admin("admin_pin", { p_id: p.id });
-      await done();
-    }));
-    bar.append(pick,
-      button("تعديل", async () => {
-        const n = prompt("الاسم الجديد", p.name);
-        if (n) await admin("admin_rename", { p_id: p.id, p_name: n });
-        await done();
-      }),
-      button("إعادة تعيين", async () => {
-        if (confirm("هيتعمل لينك جديد ورسايل " + p.name + " هتتمسح. متأكد؟")) await admin("admin_reset", { p_id: p.id });
-        await done();
-      }),
-      button("مسح", async () => {
-        if (confirm("تمسح " + p.name + " وكل رسايله؟")) await admin("admin_delete", { p_id: p.id });
-        await done();
-      }));
-    row.append(face, name, bar);
-    if (p.active) {
-      const see = document.createElement("button");
-      see.textContent = "📨 اعرض الرسايل";
-      see.onclick = () => openUnlock(p);
-      row.append(see);
-    }
-    return row;
+const arDigits = s => s.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+
+function buildRow(p) {
+  const row = document.createElement("div"), head = document.createElement("div"), bar = document.createElement("div");
+  row.className = "mrow";
+  row.dataset.name = p.name.toLowerCase();
+  row.dataset.no = p.no ?? "";
+  head.className = "mhead";
+  head.tabIndex = 0;
+  head.setAttribute("role", "button");
+
+  let face;
+  if (p.photo) { face = document.createElement("img"); face.src = p.photo; face.alt = ""; }
+  else { face = document.createElement("span"); face.textContent = [...p.name][0] || "?"; }
+  face.className = "face";
+
+  const nm = document.createElement("div"), title = document.createElement("b"), state = document.createElement("small");
+  nm.className = "nm";
+  title.textContent = (p.pinned ? "📌 " : "") + p.name;
+  state.textContent = p.active ? "✅ " + (p.at ? when(p.at) : "مفعّل") : "⏳ لسه ما فعّلش";
+  nm.append(title, state);
+  head.append(face, nm);
+  if (p.no != null) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "#" + p.no;
+    head.append(badge);
+  }
+
+  bar.className = "mbar";
+  bar.hidden = !openIds.has(p.id);
+  const toggle = () => {
+    bar.hidden = !bar.hidden;
+    if (bar.hidden) openIds.delete(p.id); else openIds.add(p.id);
+    head.setAttribute("aria-expanded", String(!bar.hidden));
+  };
+  head.onclick = toggle;
+  head.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  head.setAttribute("aria-expanded", String(!bar.hidden));
+
+  const done = async () => { await loadRows(); $("status").textContent = "تم ✅"; };
+  const file = document.createElement("input");
+  file.type = "file"; file.accept = "image/*";
+  file.onchange = async () => {
+    try {
+      $("status").textContent = "لحظة…";
+      await admin("admin_photo", { p_id: p.id, p_photo: await squarePhoto(file.files[0]) });
+      await loadRows();
+      $("status").textContent = "الصورة اتحفظت ✅";
+    } catch (e) { console.error(e); $("status").textContent = "الصورة متحفظتش، جرب غيرها"; }
+  };
+  const pick = document.createElement("button");
+  pick.textContent = "🖼 صورة";
+  pick.onclick = () => file.click();
+
+  const danger = b => { b.classList.add("danger"); return b; };
+  if (p.active) {
+    const see = document.createElement("button");
+    see.textContent = "📨 اعرض الرسايل";
+    see.onclick = () => openUnlock(p);
+    bar.append(see);
+  }
+  bar.append(button(p.active ? "📋 لينك الدخول" : "📋 انسخ اللينك", async () => {
+    const link = location.origin + location.pathname + "?code=" + p.code;
+    try { await navigator.clipboard.writeText(link); $("status").textContent = "اتنسخ لينك " + p.name; }
+    catch { prompt("انسخ اللينك", link); $("status").textContent = ""; }
   }));
+  if (p.active) bar.append(button(p.pinned ? "📌 شيل التثبيت" : "📌 خليه الأول", async () => {
+    await admin("admin_pin", { p_id: p.id });
+    await done();
+  }));
+  bar.append(pick,
+    button("🔢 الرقم", async () => {
+      const v = prompt("رقم " + p.name + " (سيبه فاضي لو عاوز تمسحه)", p.no ?? "");
+      if (v === null) { $("status").textContent = ""; return; }
+      const t = arDigits(v.trim());
+      if (t && !/^\d{1,6}$/.test(t)) { $("status").textContent = "اكتب أرقام بس"; return; }
+      await admin("admin_set_no", { p_id: p.id, p_no: t ? Number(t) : null });
+      await done();
+    }),
+    button("✏️ تعديل", async () => {
+      const n = prompt("الاسم الجديد", p.name);
+      if (n) await admin("admin_rename", { p_id: p.id, p_name: n });
+      await done();
+    }),
+    danger(button("🔄 إعادة تعيين", async () => {
+      if (confirm("هيتعمل لينك جديد ورسايل " + p.name + " هتتمسح. متأكد؟")) await admin("admin_reset", { p_id: p.id });
+      await done();
+    })),
+    danger(button("🗑 مسح", async () => {
+      if (confirm("تمسح " + p.name + " وكل رسايله؟")) await admin("admin_delete", { p_id: p.id });
+      await done();
+    })));
+  row.append(head, bar);
+  return row;
+}
+
+function renderRows() {
+  $("rows").replaceChildren(...SORTS[sortMode](members).map(buildRow));
   applyFilter();
+}
+
+async function loadRows() {
+  members = await admin("admin_list");
+  admin("admin_stats").then(s => renderStats(members, s.messages)).catch(e => { console.error(e); renderStats(members, "؟"); });
+  renderRows();
 }
 
 busy($("loginBtn"), async () => {
@@ -605,6 +717,7 @@ busy($("loginBtn"), async () => {
   $("sx").checked = config.closed;
   $("login").hidden = true;
   $("panel").hidden = false;
+  adminTab("members");
   $("status").textContent = "";
 });
 
@@ -627,12 +740,14 @@ $("sl").onchange = async () => {
   } catch { $("status").textContent = "الصورة دي مش نافعة، جرب غيرها"; }
 };
 
-busy($("saveBtn"), async () => {
+const saveSettings = async () => {
   await admin("admin_save", { p_title: $("st").value, p_logo: logo, p_color: $("sc").value,
     p_opened: $("so").checked, p_sending: $("ss").checked, p_closed: $("sx").checked });
   await loadConfig();
   $("status").textContent = "اتحفظ ✅";
-});
+};
+busy($("saveBtn"), saveSettings);
+busy($("saveBtn2"), saveSettings);
 
 // ===== معرض الصور (الأدمن) =====
 let pending = [];
